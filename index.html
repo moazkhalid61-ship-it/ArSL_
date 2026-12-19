@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ArSL Assistant</title>
+<style>
+:root{--bg:#f6f7fb;--card:#fff;--tx:#1b1f2a;--mut:#6b7280;--ac:#4f46e5;--bd:#e5e7eb}
+@media (prefers-color-scheme:dark){:root{--bg:#10131a;--card:#1a1f2b;--tx:#e8eaf0;--mut:#9aa3b2;--ac:#8b85ff;--bd:#2c3345}}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,"Segoe UI",Tahoma,sans-serif;background:var(--bg);color:var(--tx)}
+main{max-width:780px;margin:0 auto;padding:16px}header{display:flex;justify-content:space-between;align-items:center}h1{font-size:1.4rem;margin:.3em 0}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px;margin:12px 0}
+button{font:inherit;cursor:pointer;border:1px solid var(--bd);background:var(--card);color:var(--tx);border-radius:10px;padding:8px 14px;margin:2px}
+button.on,button.pr{background:var(--ac);border-color:var(--ac);color:#fff}
+video{width:100%;max-width:420px;border-radius:10px;background:#000;display:block;transform:scaleX(-1)}
+.bar{display:flex;align-items:center;gap:8px;margin:5px 0}.bar .n{width:110px}.bar .t{flex:1;background:var(--bd);border-radius:6px;height:12px;overflow:hidden}.bar .f{height:100%;background:var(--ac)}
+.big{font-size:1.5rem;font-weight:700}.note{font-size:.85rem;color:var(--mut)}.hide{display:none}#sent{font-size:2rem;min-height:2.6rem;letter-spacing:.08em}
+</style></head>
+<body><main>
+<header><h1>🤟 <span data-i="title"></span></h1><button id="lang">EN</button></header>
+<div class="card"><video id="vid" autoplay playsinline muted></video>
+  <select id="camsel" style="max-width:420px;width:100%;margin-top:6px"></select>
+  <p class="note" id="status"></p>
+  <button data-m="letters" class="on" data-i="mLetters"></button><button data-m="words" data-i="mWords"></button>
+  <div id="letters" class="mode" style="margin-top:8px"><button id="cap" class="pr" data-i="cap"></button>
+    <label class="note"><span data-i="up"></span> <input type="file" id="file" accept="image/*"></label>
+    <div class="note" style="margin-top:6px"><label><input type="checkbox" id="flip"> <span data-i="flip"></span></label>
+     <label><span data-i="margin"></span> <input type="range" id="mg" min="1" max="2.4" step=".1" value="1.4"></label>
+     <label><input type="checkbox" id="live"> <span data-i="live"></span></label></div>
+    <div class="note"><span data-i="seen"></span><br><canvas id="prev" width="64" height="64" style="width:128px;height:128px;image-rendering:pixelated;background:#000"></canvas></div></div>
+  <div id="words" class="mode hide" style="margin-top:8px"><button id="rec" class="pr" data-i="rec"></button><span class="note" data-i="recHelp"></span></div>
+</div>
+<div class="card" id="res" aria-live="polite"></div>
+<div class="card"><div class="note" data-i="sentence"></div><div id="sent"></div>
+  <button id="add" data-i="add"></button><button id="del">⌫</button><button id="clr" data-i="clear"></button><button id="say" data-i="say"></button></div>
+</main>
+<script src="models.js"></script><script src="infer.js"></script>
+<script type="module">
+import {FilesetResolver,HandLandmarker,PoseLandmarker} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+const $=id=>document.getElementById(id);
+const T={ar:{title:"مساعد لغة الإشارة العربية",mLetters:"الحروف",mWords:"الكلمات",cap:"📸 التقاط وتعرّف",up:"أو ارفع صورة:",rec:"🎥 سجّل إشارة (ثانيتين)",
+ recHelp:" قف قدام الكاميرا بحيث يظهر جسمك العلوي ويداك",sentence:"الجملة",add:"➕ أضف",clear:"مسح",say:"🔊 انطق",load:"جاري تحميل نماذج MediaPipe…",ready:"جاهز ✅",
+ pred:"التوقع",none:"النتيجة هتظهر هنا.",cam:"الكاميرا مش متاحة (لازم HTTPS ومنح الإذن).",nomodel:"ملف models.js ناقص. شغّل export_web.py الأول.",go:"سجّل… ",tts:"ar-SA",sp:" ",flip:"اقلب الصورة (مرآة)",margin:"حجم القص:",live:"تعرّف مستمر",seen:"الموديل بيشوف:"},
+ en:{title:"Arabic Sign Language Assistant",mLetters:"Letters",mWords:"Words",cap:"📸 Capture & recognize",up:"or upload an image:",rec:"🎥 Record a sign (2s)",
+ recHelp:" Stand so your upper body and both hands are visible",sentence:"Sentence",add:"➕ Add",clear:"Clear",say:"🔊 Speak",load:"Loading MediaPipe models…",ready:"Ready ✅",
+ pred:"Prediction",none:"Results will appear here.",cam:"Camera unavailable (needs HTTPS and permission).",nomodel:"models.js is missing. Run export_web.py first.",go:"Recording… ",tts:"en-US",sp:" ",flip:"Mirror image",margin:"Crop size:",live:"Live",seen:"Model sees:"}};
+let lang="ar",mode="letters",last=null,sent=[];
+function ui(){document.documentElement.lang=lang;document.documentElement.dir=lang==="ar"?"rtl":"ltr";$("lang").textContent=lang==="ar"?"EN":"AR";
+ document.querySelectorAll("[data-i]").forEach(e=>e.textContent=T[lang][e.dataset.i]);$("sent").textContent=sent.join(T[lang].sp);
+ if(!last)$("res").innerHTML=`<span class="note">${T[lang].none}</span>`;else show(last.p,last.set)}
+$("lang").onclick=()=>{lang=lang==="ar"?"en":"ar";ui()};
+document.querySelectorAll("[data-m]").forEach(b=>b.onclick=()=>{mode=b.dataset.m;last=null;document.querySelectorAll("[data-m]").forEach(x=>x.classList.toggle("on",x===b));
+ document.querySelectorAll(".mode").forEach(m=>m.classList.toggle("hide",m.id!==mode));ui()});
+const nm=c=>c[lang];
+function show(p,set){last={p,set};const o=p.map((v,i)=>[v,i]).sort((a,b)=>b[0]-a[0]).slice(0,3);
+ $("res").innerHTML=`<div class="big">${T[lang].pred}: ${nm(set[o[0][1]])} <small class="note">(${(o[0][0]*100).toFixed(0)}%)</small></div>`+
+ o.map(([v,i])=>`<div class="bar"><span class="n">${nm(set[i])}</span><div class="t"><div class="f" style="width:${v*100}%"></div></div><span>${(v*100).toFixed(0)}%</span></div>`).join("")}
+$("add").onclick=()=>{if(last){sent.push(nm(last.set[last.p.indexOf(Math.max(...last.p))]));ui()}};
+$("del").onclick=()=>{sent.pop();ui()};$("clr").onclick=()=>{sent=[];ui()};
+$("say").onclick=()=>{if(sent.length){const u=new SpeechSynthesisUtterance(sent.join(T[lang].sp));u.lang=T[lang].tts;speechSynthesis.speak(u)}};
+// ---- الكاميرا و MediaPipe
+const vid=$("vid");let stream;
+async function startCam(id){if(stream)stream.getTracks().forEach(t=>t.stop());
+ try{stream=await navigator.mediaDevices.getUserMedia({video:{...(id?{deviceId:{exact:id}}:{}),width:640,height:480}});vid.srcObject=stream;
+  const ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==="videoinput"),cur=stream.getVideoTracks()[0].getSettings().deviceId;
+  $("camsel").innerHTML=ds.map((d,i)=>`<option value="${d.deviceId}" ${d.deviceId===cur?"selected":""}>${d.label||"Camera "+(i+1)}</option>`).join("")}
+ catch(e){$("status").textContent=T[lang].cam}}
+$("camsel").onchange=e=>startCam(e.target.value);startCam();
+let hand,pose;async function init(){if(hand)return;$("status").textContent=T[lang].load;
+ const fs=await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"),G="https://storage.googleapis.com/mediapipe-models/";
+ hand=await HandLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:G+"hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"},numHands:2,runningMode:"IMAGE"});
+ pose=await PoseLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:G+"pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task"},runningMode:"IMAGE"});
+ $("status").textContent=T[lang].ready}
+// ---- الحروف: اقص الإيد -> رمادي 64x64 -> CNN
+const cc=document.createElement("canvas");cc.width=cc.height=64;const cx=cc.getContext("2d",{willReadFrequently:true});
+async function letters(src,w,h){await init();const r=hand.detect(src);let sx=0,sy=0,s=Math.min(w,h);sx=(w-s)/2;sy=(h-s)/2;
+ if(r.landmarks.length){const L=r.landmarks[0],xs=L.map(q=>q.x*w),ys=L.map(q=>q.y*h),mx=(Math.min(...xs)+Math.max(...xs))/2,my=(Math.min(...ys)+Math.max(...ys))/2;
+  s=Math.max(Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys))*(+$("mg").value);sx=mx-s/2;sy=my-s/2}
+ cx.fillStyle="#000";cx.fillRect(0,0,cc.width,cc.height);cx.save();if($("flip").checked){cx.translate(cc.width,0);cx.scale(-1,1)}cx.drawImage(src,sx,sy,s,s,0,0,cc.width,cc.height);cx.restore();$("prev").getContext("2d").drawImage(cc,0,0);
+ const d=cx.getImageData(0,0,cc.width,cc.height).data,n=cc.width*cc.height,px=new Float32Array(n);
+ for(let i=0;i<n;i++)px[i]=(0.299*d[4*i]+0.587*d[4*i+1]+0.114*d[4*i+2])/255;show(softmax(cnn(LETTERS,px)),LETTERS.classes)}
+$("cap").onclick=()=>letters(vid,vid.videoWidth,vid.videoHeight);
+let timer,busy=false;$("live").onchange=e=>{clearInterval(timer);if(e.target.checked)timer=setInterval(()=>{if(mode==="letters"&&!busy&&vid.videoWidth){busy=true;letters(vid,vid.videoWidth,vid.videoHeight).finally(()=>busy=false)}},400)};
+$("file").onchange=e=>{const f=e.target.files[0];if(!f)return;const im=new Image();im.onload=()=>letters(im,im.naturalWidth,im.naturalHeight);im.src=URL.createObjectURL(f)};
+// ---- الكلمات: سجّل ثانيتين -> 30 فريم -> features -> BiLSTM
+$("rec").onclick=async()=>{await init();const fr=[],t0=performance.now();
+ while(performance.now()-t0<2000){$("status").textContent=T[lang].go+Math.ceil((2000-(performance.now()-t0))/1000);
+  const h=hand.detect(vid).landmarks,p=pose.detect(vid).landmarks;fr.push(frameFeatures(h,p.length?p[0]:null));await new Promise(r=>setTimeout(r))}
+ const seq=Array.from({length:WORDS.seq},(_,i)=>fr[Math.round(i*(fr.length-1)/(WORDS.seq-1))]);
+ $("status").textContent=T[lang].ready;show(softmax(lstm(WORDS,seq)),WORDS.classes)};
+if(typeof LETTERS==="undefined")$("status").textContent=T[lang].nomodel;ui();
+</script></body></html>
