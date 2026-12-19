@@ -1,7 +1,9 @@
 torch
+torchvision
 numpy
 pillow
 opencv-python
 mediapipe
 pandas
 openpyxl
+matplotlib
